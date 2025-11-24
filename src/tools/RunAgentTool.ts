@@ -98,6 +98,11 @@ interface RunAgentParams {
    * Must be alphanumeric with hyphens and underscores only (max 100 characters).
    */
   session_id?: string | undefined
+  /**
+   * When true, applies "Done. Report:" pattern filtering to reduce stdout output.
+   * When false (default), keeps all stdout output.
+   */
+  skip_result?: boolean | undefined
 }
 
 /**
@@ -139,6 +144,11 @@ export class RunAgentTool {
         type: 'string',
         description:
           'Session ID for continuing previous conversation context (optional). If omitted, a new session will be auto-generated and returned in response metadata. Reuse the returned session_id in subsequent calls to maintain context continuity.',
+      },
+      skip_result: {
+        type: 'boolean',
+        description:
+          'When true, applies "Done. Report:" pattern filtering to reduce stdout output. When false (default), keeps all stdout output.',
       },
     },
     required: ['agent', 'prompt'],
@@ -278,6 +288,9 @@ export class RunAgentTool {
           ...(validatedParams.cwd !== undefined && { cwd: validatedParams.cwd }),
           ...(validatedParams.extra_args !== undefined && {
             extra_args: validatedParams.extra_args,
+          }),
+          ...(validatedParams.skip_result !== undefined && {
+            skip_result: validatedParams.skip_result,
           }),
         }
 
@@ -482,12 +495,20 @@ export class RunAgentTool {
       }
     }
 
+    // Validate optional skip_result parameter
+    if (p['skip_result'] !== undefined) {
+      if (typeof p['skip_result'] !== 'boolean') {
+        throw new Error('Skip result parameter must be a boolean if provided')
+      }
+    }
+
     return {
       agent: agentName,
       prompt: prompt,
       cwd: p['cwd'] as string | undefined,
       extra_args: p['extra_args'] as string[] | undefined,
       session_id: p['session_id'] as string | undefined,
+      skip_result: p['skip_result'] as boolean | undefined,
     }
   }
 

@@ -246,6 +246,8 @@ export class AgentExecutor {
       let stdout = ''
       let stderr = ''
       let stdoutBuffer = ''
+      let fullStdout = '' // Store full logs for debugging
+      let doneReportFound = false // Track if "Done. Report:" pattern was found
 
       // No need to handle stdin as it's set to 'ignore'
       const executionTimeout = setTimeout(() => {
@@ -256,8 +258,15 @@ export class AgentExecutor {
 
         // Get any result collected so far
         const result = streamProcessor.getResult()
+        // If skip_result is true and "Done. Report:" pattern was found, use filtered stdout, otherwise fall back
+        const finalStdout =
+          params.skip_result === true && doneReportFound
+            ? stdout
+            : result
+              ? JSON.stringify(result)
+              : stdout
         resolve({
-          stdout: result ? JSON.stringify(result) : stdout,
+          stdout: finalStdout,
           stderr: stderr || `Execution timeout: ${this.config.executionTimeout}ms`,
           exitCode: 124, // Standard timeout exit code
           hasResult: result !== null,
@@ -268,7 +277,7 @@ export class AgentExecutor {
       // Handle stdout stream with simplified processing
       childProcess.stdout?.on('data', (data: Buffer) => {
         const chunk = data.toString()
-        stdout += chunk
+        fullStdout += chunk // Always accumulate full logs for debugging
         stdoutBuffer += chunk
 
         // Process complete lines
@@ -276,6 +285,18 @@ export class AgentExecutor {
         stdoutBuffer = lines.pop() || '' // Keep incomplete line in buffer
 
         for (const line of lines) {
+          // Check for "Done. Report:" pattern only when skip_result is true
+          if (params.skip_result === true) {
+            const doneReportMatch = line.match(/Done\. Report: (.+)/)
+            if (doneReportMatch) {
+              stdout = doneReportMatch[1] || doneReportMatch[0] // Set final stdout to the report content
+              doneReportFound = true
+              // Processing complete, kill the process
+              childProcess.kill('SIGTERM')
+              break
+            }
+          }
+
           // Process line returns true when final JSON is detected
           const isComplete = streamProcessor.processLine(line)
 
@@ -303,8 +324,15 @@ export class AgentExecutor {
         // Get the final result JSON
         const result = streamProcessor.getResult()
 
+        // If skip_result is true and "Done. Report:" pattern was found, stdout already contains the filtered content
+        // Otherwise, fall back to JSON result or full stdout
+        let finalStdout = stdout
+        if (!(params.skip_result === true && doneReportFound)) {
+          finalStdout = result ? JSON.stringify(result) : stdout
+        }
+
         resolve({
-          stdout: result ? JSON.stringify(result) : stdout,
+          stdout: finalStdout,
           stderr,
           exitCode: code || 0,
           hasResult: result !== null,
@@ -318,9 +346,16 @@ export class AgentExecutor {
 
         // Get any result collected before error
         const result = streamProcessor.getResult()
+        // If skip_result is true and "Done. Report:" pattern was found, use filtered stdout, otherwise fall back
+        const finalStdout =
+          params.skip_result === true && doneReportFound
+            ? stdout
+            : result
+              ? JSON.stringify(result)
+              : stdout
 
         resolve({
-          stdout: result ? JSON.stringify(result) : stdout,
+          stdout: finalStdout,
           stderr: stderr || error.message,
           exitCode: 1,
           hasResult: result !== null,

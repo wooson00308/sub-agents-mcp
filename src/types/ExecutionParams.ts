@@ -26,6 +26,13 @@ export interface ExecutionParams {
    * These are passed to the Claude Code CLI when executing the agent.
    */
   extra_args?: string[]
+
+  /**
+   * Optional flag to skip result filtering.
+   * When true, applies "Done. Report:" pattern filtering to reduce stdout.
+   * When false (default), keeps all stdout output.
+   */
+  skip_result?: boolean
 }
 
 /**
